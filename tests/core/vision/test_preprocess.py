@@ -253,3 +253,35 @@ def test_resize_nonpositive_limit_raises(resize, limit):
 
     with pytest.raises(ValueError, match="must be positive"):
         resize(frame, limit)
+
+
+def test_crop_to_phone_screen_rectifies_rotated_camera_affine() -> None:
+    from physiclaw.core.calibration.transforms import ScreenTransforms
+
+    cam_w, cam_h = 1080, 1920
+    pct_to_cam = np.array(
+        [
+            [0.44594475030899045, 0.30516395433568133, 0.09573990552022521],
+            [-0.08020083904266356, 0.5460135961400636, 0.2684003969899404],
+        ],
+        dtype=np.float64,
+    )
+    transforms = ScreenTransforms(
+        pct_to_grbl=np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        pct_to_cam=pct_to_cam,
+        cam_size=(cam_w, cam_h),
+    )
+    frame = np.zeros((cam_h, cam_w, 3), dtype=np.uint8)
+    target_sx, target_sy = 0.385, 0.283
+    cam_x, cam_y = transforms.pct_to_cam_pixel(target_sx, target_sy)
+    cv2.circle(frame, (cam_x, cam_y), 8, (0, 255, 0), -1)
+
+    out = crop_to_phone_screen(frame, transforms, max_long_edge=1000)
+
+    out_h, out_w = out.shape[:2]
+    assert out_h == 1000
+    assert abs(out_w / out_h - 0.46) < 0.01
+    ys, xs = np.where(out[:, :, 1] > 128)
+    assert len(xs) > 0
+    assert abs(float(xs.mean()) / out_w - target_sx) < 0.005
+    assert abs(float(ys.mean()) / out_h - target_sy) < 0.005
